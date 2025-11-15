@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Finder.Controls.SplitViewControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Finder.Controls">
+    
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <Grid Grid.Column="0">
+            <ContentControl x:Name="LeftPane"/>
+        </Grid>
+        
+        <Border x:Name="SplitterBorder"
+                 Grid.Column="1"
+                 Width="4"
+                 Background="{ThemeResource SystemControlBackgroundBaseLowBrush}"
+                 HorizontalAlignment="Stretch"
+                 VerticalAlignment="Stretch"
+                 PointerPressed="Splitter_PointerPressed"
+                 PointerMoved="Splitter_PointerMoved"
+                 PointerReleased="Splitter_PointerReleased"/>
+        
+        <Grid Grid.Column="2">
+            <ContentControl x:Name="RightPane"/>
+        </Grid>
+    </Grid>
+</UserControl>
+
