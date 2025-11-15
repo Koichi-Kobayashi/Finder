@@ -5,7 +5,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Finder.Controls"
     xmlns:models="using:Finder.Models"
-    xmlns:viewmodels="using:Finder.ViewModels">
+    xmlns:viewmodels="using:Finder.ViewModels"
+    xmlns:controls="using:CommunityToolkit.WinUI.UI.Controls">
     
     <Grid>
         <Grid.ColumnDefinitions>
@@ -66,80 +67,71 @@
                           HorizontalScrollBarVisibility="Auto"
                           ZoomMode="Disabled">
                 <!-- 詳細ビュー -->
-                <ListView x:Name="FileListView"
-                          ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
-                          SelectionMode="Extended"
-                          SelectionChanged="FileListView_SelectionChanged"
-                          ContainerContentChanging="FileListView_ContainerContentChanging"
-                          DoubleTapped="FileListView_DoubleTapped"
-                          RightTapped="FileListView_RightTapped"
-                          KeyDown="FileListView_KeyDown"
-                          Visibility="Visible"
-                          IsTabStop="True">
-                <ListView.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <ItemsStackPanel/>
-                    </ItemsPanelTemplate>
-                </ListView.ItemsPanel>
-                <ListView.Header>
-                    <Grid Padding="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="150"/>
-                            <ColumnDefinition Width="100"/>
-                            <ColumnDefinition Width="150"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="1" Text="名前" FontWeight="SemiBold"/>
-                        <TextBlock Grid.Column="2" Text="種類" FontWeight="SemiBold" Margin="12,0"/>
-                        <TextBlock Grid.Column="3" Text="サイズ" FontWeight="SemiBold" Margin="12,0"/>
-                        <TextBlock Grid.Column="4" Text="更新日時" FontWeight="SemiBold" Margin="12,0"/>
-                    </Grid>
-                </ListView.Header>
-                <ListView.ItemTemplate>
-                    <DataTemplate x:DataType="models:FileSystemItem">
-                        <Grid Padding="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="150"/>
-                                <ColumnDefinition Width="100"/>
-                                <ColumnDefinition Width="150"/>
-                            </Grid.ColumnDefinitions>
-
-                            <FontIcon Grid.Column="0" 
-                                      FontFamily="Segoe MDL2 Assets"
-                                      Glyph="{x:Bind IconGlyph}"
-                                      FontSize="20"
-                                      Margin="0,0,12,0"/>
-                            
-                            <TextBlock Grid.Column="1" 
-                                       Text="{x:Bind Name}"
-                                       VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"/>
-                            
-                            <TextBlock Grid.Column="2" 
-                                       Text="{x:Bind Type}"
-                                       VerticalAlignment="Center"
-                                       Margin="12,0"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       TextTrimming="CharacterEllipsis"/>
-                            
-                            <TextBlock Grid.Column="3" 
-                                       Text="{x:Bind FormattedSize}"
-                                       VerticalAlignment="Center"
-                                       Margin="12,0"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            
-                            <TextBlock Grid.Column="4" 
-                                       Text="{x:Bind FormattedDateModified}"
-                                       VerticalAlignment="Center"
-                                       Margin="12,0"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        </Grid>
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-                </ListView>
+                <controls:DataGrid x:Name="FileListView"
+                                   ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
+                                   SelectionMode="Extended"
+                                   SelectionChanged="FileListView_SelectionChanged"
+                                   DoubleTapped="FileListView_DoubleTapped"
+                                   RightTapped="FileListView_RightTapped"
+                                   KeyDown="FileListView_KeyDown"
+                                   Visibility="Visible"
+                                   IsTabStop="True"
+                                   AutoGenerateColumns="False"
+                                   GridLinesVisibility="All"
+                                   HeadersVisibility="Column"
+                                   CanUserReorderColumns="True"
+                                   CanUserResizeColumns="True"
+                                   CanUserSortColumns="True">
+                    <controls:DataGrid.Columns>
+                        <controls:DataGridTemplateColumn Header="名前" Width="*" CanUserResize="True" CanUserSort="True">
+                            <controls:DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="models:FileSystemItem">
+                                    <Grid Padding="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Grid.Column="0" 
+                                                  FontFamily="Segoe MDL2 Assets"
+                                                  Glyph="{x:Bind IconGlyph}"
+                                                  FontSize="20"
+                                                  Margin="0,0,12,0"
+                                                  VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="1" 
+                                                   Text="{x:Bind Name}"
+                                                   VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </controls:DataGridTemplateColumn.CellTemplate>
+                        </controls:DataGridTemplateColumn>
+                        <controls:DataGridTextColumn Header="種類" Binding="{Binding Type}" Width="150" CanUserResize="True" CanUserSort="True">
+                            <controls:DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                    <Setter Property="Margin" Value="12,0"/>
+                                </Style>
+                            </controls:DataGridTextColumn.ElementStyle>
+                        </controls:DataGridTextColumn>
+                        <controls:DataGridTextColumn Header="サイズ" Binding="{Binding FormattedSize}" Width="100" CanUserResize="True" CanUserSort="True">
+                            <controls:DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <Setter Property="Margin" Value="12,0"/>
+                                </Style>
+                            </controls:DataGridTextColumn.ElementStyle>
+                        </controls:DataGridTextColumn>
+                        <controls:DataGridTextColumn Header="更新日時" Binding="{Binding FormattedDateModified}" Width="150" CanUserResize="True" CanUserSort="True">
+                            <controls:DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <Setter Property="Margin" Value="12,0"/>
+                                </Style>
+                            </controls:DataGridTextColumn.ElementStyle>
+                        </controls:DataGridTextColumn>
+                    </controls:DataGrid.Columns>
+                </controls:DataGrid>
             </ScrollViewer>
 
             <!-- アイコンビュー -->
@@ -148,36 +140,43 @@
                           HorizontalScrollBarVisibility="Auto"
                           ZoomMode="Disabled"
                           Visibility="Collapsed">
-                <GridView x:Name="FileGridView"
+                <ListView x:Name="FileGridView"
                           ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
                           SelectionMode="Extended"
                           SelectionChanged="FileGridView_SelectionChanged"
+                          ContainerContentChanging="FileGridView_ContainerContentChanging"
                           DoubleTapped="FileGridView_DoubleTapped"
                           RightTapped="FileGridView_RightTapped"
                           KeyDown="FileGridView_KeyDown"
                           Visibility="Collapsed">
-                <GridView.ItemsPanel>
+                <ListView.ItemsPanel>
                     <ItemsPanelTemplate>
                         <ItemsWrapGrid/>
                     </ItemsPanelTemplate>
-                </GridView.ItemsPanel>
-                <GridView.ItemTemplate>
+                </ListView.ItemsPanel>
+                <ListView.ItemTemplate>
                     <DataTemplate x:DataType="models:FileSystemItem">
                         <StackPanel Width="120" Margin="8">
                             <FontIcon FontFamily="Segoe MDL2 Assets"
                                       Glyph="{x:Bind IconGlyph}"
                                       FontSize="48"
                                       HorizontalAlignment="Center"
-                                      Margin="0,0,0,8"/>
+                                      Margin="0,0,0,4"/>
                             <TextBlock Text="{x:Bind Name}"
                                        TextWrapping="Wrap"
                                        TextAlignment="Center"
-                                       MaxHeight="60"
+                                       MaxHeight="40"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,0,0,4"/>
+                            <TextBlock Text="{x:Bind FormattedDateModifiedShort}"
+                                       TextAlignment="Center"
+                                       FontSize="10"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </DataTemplate>
-                </GridView.ItemTemplate>
-                </GridView>
+                </ListView.ItemTemplate>
+                </ListView>
             </ScrollViewer>
 
             <!-- リストビュー -->

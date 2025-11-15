@@ -15,8 +15,7 @@ using Windows.Foundation;
 using Windows.Foundation.Collections;
 using Windows.Storage;
 using Finder.Controls;
-using Finder.Services;
-using Microsoft.UI.Windowing;
+using WinUIEx;
 
 // To learn more about WinUI, the WinUI project structure,
 // and more about our project templates, see: http://aka.ms/winui-project-info.
@@ -25,138 +24,42 @@ namespace Finder
 {
     /// <summary>
     /// アプリケーションのメインウィンドウを表すクラスです。タブ機能、分割ビュー、ファイル表示などの機能を提供します。
+    /// WinUIExの機能を活用して実装されています。
     /// </summary>
-    public sealed partial class MainWindow : Window
+    public sealed partial class MainWindow : WinUIEx.WindowEx
     {
         private int _tabCounter = 1;
         private string? _initialPath;
 
-        private System.Threading.Timer? _saveTimer;
-
         /// <summary>
         /// MainWindowクラスの新しいインスタンスを初期化します。
         /// </summary>
-        public MainWindow()
+        public MainWindow() : this(null)
         {
+        }
+
+        /// <summary>
+        /// 指定された初期パスでMainWindowクラスの新しいインスタンスを初期化します。
+        /// </summary>
+        /// <param name="initialPath">初期表示するフォルダーのパス。</param>
+        public MainWindow(string? initialPath)
+        {
+            _initialPath = initialPath;
+            
             InitializeComponent();
-            LoadWindowSettings();
+            
+            // SystemBackdropを設定
+            SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
+            
+            // ウィンドウサイズを設定
+            var appWindow = AppWindow;
+            if (appWindow != null)
+            {
+                appWindow.Resize(new Windows.Graphics.SizeInt32(1200, 800));
+            }
+            
             CreateInitialTab();
             Closed += MainWindow_Closed;
-            
-            // ウィンドウが閉じられる前にクリーンアップを実行
-            AppWindow.Closing += AppWindow_Closing;
-            
-            // ウィンドウサイズ変更を監視
-            AppWindow.Changed += AppWindow_Changed;
-        }
-
-        /// <summary>
-        /// 保存されたウィンドウ設定を読み込み、適用します。
-        /// </summary>
-        private void LoadWindowSettings()
-        {
-            var settings = WindowSettingsService.LoadSettings();
-            WindowSettingsService.ApplySettingsToWindow(this, settings);
-        }
-
-        /// <summary>
-        /// アプリウィンドウの変更イベントを処理します。
-        /// </summary>
-        /// <param name="sender">イベントの送信元。</param>
-        /// <param name="args">イベントデータ。</param>
-        private void AppWindow_Changed(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowChangedEventArgs args)
-        {
-            try
-            {
-                // ウィンドウが閉じられている場合は処理をスキップ
-                if (sender != null && sender.IsVisible && args.DidSizeChange)
-                {
-                    // デバウンス処理：サイズ変更後500ms待ってから保存
-                    _saveTimer?.Dispose();
-                    _saveTimer = new System.Threading.Timer(SaveWindowSize, null, 500, System.Threading.Timeout.Infinite);
-                }
-            }
-            catch
-            {
-                // ウィンドウが既に閉じられている場合など、例外を無視
-            }
-        }
-
-        /// <summary>
-        /// ウィンドウサイズを保存します。
-        /// </summary>
-        /// <param name="state">タイマーの状態オブジェクト。</param>
-        private void SaveWindowSize(object? state)
-        {
-            try
-            {
-                var appWindow = AppWindow;
-                // ウィンドウがまだ有効で、表示されている場合のみ保存
-                if (appWindow != null && appWindow.IsVisible)
-                {
-                    var size = appWindow.Size;
-                    WindowSettingsService.SaveSettings(size.Width, size.Height);
-                }
-            }
-            catch (Exception ex)
-            {
-                // ウィンドウが既に閉じられている場合など、例外を無視
-                System.Diagnostics.Debug.WriteLine($"Error saving window size: {ex.Message}");
-            }
-            finally
-            {
-                _saveTimer?.Dispose();
-                _saveTimer = null;
-            }
-        }
-
-        /// <summary>
-        /// ウィンドウが閉じられる前に呼び出されます。
-        /// </summary>
-        /// <param name="sender">イベントの送信元。</param>
-        /// <param name="args">イベントデータ。</param>
-        private void AppWindow_Closing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args)
-        {
-            // 閉じる処理をキャンセルしないことを確認
-            args.Cancel = false;
-            
-            // タイマーを停止
-            try
-            {
-                _saveTimer?.Dispose();
-                _saveTimer = null;
-            }
-            catch
-            {
-                // タイマーの停止に失敗しても続行
-            }
-            
-            // AppWindow.Changedイベントの購読を解除
-            try
-            {
-                if (sender != null)
-                {
-                    sender.Changed -= AppWindow_Changed;
-                }
-            }
-            catch
-            {
-                // イベント購読解除に失敗しても続行
-            }
-            
-            // クリーンアップ処理は非同期で実行し、閉じる処理をブロックしない
-            // ウィンドウが閉じられた後に実行される可能性があるが、例外をキャッチして安全に処理
-            _ = Task.Run(() =>
-            {
-                try
-                {
-                    CleanupAllTabs();
-                }
-                catch
-                {
-                    // クリーンアップに失敗しても続行
-                }
-            });
         }
 
         /// <summary>
@@ -166,8 +69,8 @@ namespace Finder
         /// <param name="args">イベントデータ。</param>
         private void MainWindow_Closed(object sender, WindowEventArgs args)
         {
-            // すべての処理はAppWindow_Closingで実行済み
-            // ここでは追加のクリーンアップは不要
+            // タブのクリーンアップ
+            CleanupAllTabs();
         }
 
         /// <summary>
@@ -244,14 +147,6 @@ namespace Finder
             }
         }
 
-        /// <summary>
-        /// 指定された初期パスでMainWindowクラスの新しいインスタンスを初期化します。
-        /// </summary>
-        /// <param name="initialPath">初期表示するフォルダーのパス。</param>
-        public MainWindow(string initialPath) : this()
-        {
-            _initialPath = initialPath;
-        }
 
         /// <summary>
         /// 初期タブを作成します。

@@ -146,6 +146,33 @@ namespace Finder.Models
         }
 
         /// <summary>
+        /// 最終更新日時を簡潔にフォーマットした文字列を取得します（GridView用）。詳細情報が読み込まれていない場合は空文字列を返します。
+        /// </summary>
+        public string FormattedDateModifiedShort
+        {
+            get
+            {
+                if (!_isDetailsLoaded)
+                    return string.Empty; // 詳細情報が読み込まれていない場合は空文字列
+                
+                // 今日の日付の場合は時刻のみ、それ以外は日付のみを表示
+                var today = DateTime.Today;
+                if (DateModified.Date == today)
+                {
+                    return DateModified.ToString("HH:mm");
+                }
+                else if (DateModified.Year == today.Year)
+                {
+                    return DateModified.ToString("MM/dd");
+                }
+                else
+                {
+                    return DateModified.ToString("yyyy/MM/dd");
+                }
+            }
+        }
+
+        /// <summary>
         /// FileSystemItemクラスの新しいインスタンスを初期化します。
         /// </summary>
         public FileSystemItem()

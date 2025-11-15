@@ -12,6 +12,7 @@ using Windows.Foundation;
 using Microsoft.UI.Windowing;
 using Finder.Controls;
 using Microsoft.UI.Dispatching;
+using CommunityToolkit.WinUI.UI.Controls;
 
 namespace Finder.Controls
 {
@@ -108,8 +109,11 @@ namespace Finder.Controls
                 await ViewModel.NavigateToFolderAsync(userFolder);
             }
             
-            // ロード後にListViewを更新して表示を確実にする
+            // ロード後にDataGridを更新して表示を確実にする
             FileListView.UpdateLayout();
+            
+            // DataGridの行が読み込まれたときに詳細情報を読み込む
+            FileListView.LoadingRow += FileListView_LoadingRow;
         }
 
         /// <summary>
@@ -221,7 +225,7 @@ namespace Finder.Controls
         }
 
         /// <summary>
-        /// ファイルリストビューの選択が変更されたときに呼び出されます。
+        /// DataGridの選択が変更されたときに呼び出されます。
         /// </summary>
         /// <param name="sender">イベントの送信元。</param>
         /// <param name="e">イベントデータ。</param>
@@ -280,15 +284,32 @@ namespace Finder.Controls
         }
 
         /// <summary>
-        /// ファイルリストビューのコンテナコンテンツが変更されたときに呼び出されます。詳細情報の遅延読み込みをトリガーします。
+        /// DataGridの行が読み込まれたときに呼び出されます。詳細情報の遅延読み込みをトリガーします。
+        /// </summary>
+        /// <param name="sender">イベントの送信元。</param>
+        /// <param name="e">イベントデータ。</param>
+        private void FileListView_LoadingRow(object? sender, DataGridRowEventArgs e)
+        {
+            if (e.Row.DataContext is FileSystemItem item && !item.IsDetailsLoaded)
+            {
+                // 詳細情報をバックグラウンドで読み込む
+                _ = Task.Run(async () =>
+                {
+                    await item.LoadDetailsAsync();
+                });
+            }
+        }
+
+        /// <summary>
+        /// ファイルグリッドビューのコンテナコンテンツが変更されたときに呼び出されます。詳細情報の遅延読み込みをトリガーします。
         /// </summary>
         /// <param name="sender">イベントの送信元。</param>
         /// <param name="args">イベントデータ。</param>
-        private void FileListView_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+        private void FileGridView_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
         {
             if (args.Item is FileSystemItem item && !item.IsDetailsLoaded && !args.InRecycleQueue)
             {
-                // 詳細情報をバックグラウンドで読み込む
+                // 詳細情報をバックグラウンドで読み込む（日付表示のため）
                 _ = Task.Run(async () =>
                 {
                     await item.LoadDetailsAsync();
@@ -303,13 +324,13 @@ namespace Finder.Controls
         /// <param name="e">イベントデータ。</param>
         private async void FileListView_RightTapped(object sender, RightTappedRoutedEventArgs e)
         {
-            var listView = sender as ListView;
-            if (listView != null)
+            var dataGrid = sender as DataGrid;
+            if (dataGrid != null)
             {
                 var item = e.OriginalSource as FrameworkElement;
                 if (item?.DataContext is FileSystemItem fileItem)
                 {
-                    listView.SelectedItem = fileItem;
+                    dataGrid.SelectedItem = fileItem;
                     
                     // 詳細情報が読み込まれていない場合は読み込む
                     if (!fileItem.IsDetailsLoaded)
@@ -317,7 +338,7 @@ namespace Finder.Controls
                         await fileItem.LoadDetailsAsync();
                     }
                     
-                    ShowContextMenu(fileItem, e.GetPosition(listView));
+                    ShowContextMenu(fileItem, e.GetPosition(dataGrid));
                 }
             }
         }
@@ -509,6 +530,7 @@ namespace Finder.Controls
 
         /// <summary>
         /// ファイルグリッドビューの選択が変更されたときに呼び出されます。
+        /// シングルクリックでは選択状態（フォーカス）のみを更新します。
         /// </summary>
         /// <param name="sender">イベントの送信元。</param>
         /// <param name="e">イベントデータ。</param>
@@ -528,7 +550,7 @@ namespace Finder.Controls
                     return;
                 }
 
-                // 選択されたアイテムをViewModelに設定
+                // 選択されたアイテムを取得
                 var selectedItem = FileGridView.SelectedItem as FileSystemItem;
                 
                 // 同じアイテムの場合は処理をスキップ
@@ -537,8 +559,8 @@ namespace Finder.Controls
                     return;
                 }
 
-                // Dispatcherを使用して次のメッセージループで実行することで、
-                // 入力同期呼び出し中のCOM呼び出しエラー（0x8001010D）を回避
+                // シングルクリックでは選択状態（フォーカス）のみを更新
+                // 詳細情報の読み込みなどは行わない（軽量化）
                 var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
                 if (dispatcherQueue != null)
                 {
@@ -554,7 +576,7 @@ namespace Finder.Controls
                                 // 実行時にもう一度チェック
                                 if (!_isDisposed && ViewModel != null && FileGridView != null)
                                 {
-                                    // 再度選択されたアイテムを取得（変更されている可能性があるため）
+                                    // 選択状態のみを更新（詳細情報の読み込みは行わない）
                                     var currentSelectedItem = FileGridView.SelectedItem as FileSystemItem;
                                     if (!ReferenceEquals(currentSelectedItem, ViewModel.SelectedItem))
                                     {
@@ -580,36 +602,14 @@ namespace Finder.Controls
                         _isUpdatingSelection = false;
                     }
                 }
-                else
-                {
-                    // DispatcherQueueが取得できない場合は直接設定（フォールバック）
-                    try
-                    {
-                        if (!ReferenceEquals(selectedItem, ViewModel.SelectedItem))
-                        {
-                            ViewModel.SelectedItem = selectedItem;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"FileGridView_SelectionChanged (フォールバック)で例外が発生しました: {ex.GetType().Name}");
-                        System.Diagnostics.Debug.WriteLine($"メッセージ: {ex.Message}");
-                    }
-                }
             }
             catch (Exception ex)
             {
-                // 例外の詳細をログに出力して原因を特定
+                // 例外の詳細をログに出力
                 System.Diagnostics.Debug.WriteLine($"FileGridView_SelectionChangedで例外が発生しました: {ex.GetType().Name}");
                 System.Diagnostics.Debug.WriteLine($"メッセージ: {ex.Message}");
-                System.Diagnostics.Debug.WriteLine($"スタックトレース: {ex.StackTrace}");
-                if (ex.InnerException != null)
-                {
-                    System.Diagnostics.Debug.WriteLine($"内部例外: {ex.InnerException.GetType().Name} - {ex.InnerException.Message}");
-                }
                 // フラグをリセット
                 _isUpdatingSelection = false;
-                // 例外を無視してアプリケーションをクラッシュさせない
             }
         }
 
@@ -642,13 +642,13 @@ namespace Finder.Controls
         /// <param name="e">イベントデータ。</param>
         private async void FileGridView_RightTapped(object sender, RightTappedRoutedEventArgs e)
         {
-            var gridView = sender as GridView;
-            if (gridView != null)
+            var listView = sender as ListView;
+            if (listView != null)
             {
                 var item = e.OriginalSource as FrameworkElement;
                 if (item?.DataContext is FileSystemItem fileItem)
                 {
-                    gridView.SelectedItem = fileItem;
+                    listView.SelectedItem = fileItem;
                     
                     // 詳細情報が読み込まれていない場合は読み込む
                     if (!fileItem.IsDetailsLoaded)
@@ -656,7 +656,7 @@ namespace Finder.Controls
                         await fileItem.LoadDetailsAsync();
                     }
                     
-                    ShowContextMenu(fileItem, e.GetPosition(gridView));
+                    ShowContextMenu(fileItem, e.GetPosition(listView));
                 }
             }
         }
