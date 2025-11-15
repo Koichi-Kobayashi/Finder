@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Finder.Controls.SidebarControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Finder.Controls">
+    
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+            <!-- お気に入り -->
+            <TextBlock Text="お気に入り" 
+                       FontWeight="SemiBold" 
+                       FontSize="12"
+                       Margin="12,12,12,8"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            
+            <ListView x:Name="FavoritesListView"
+                      SelectionMode="Single"
+                      SelectionChanged="FavoritesListView_SelectionChanged"
+                      BorderThickness="0"
+                      Background="Transparent">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="Padding" Value="8,4"/>
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Grid.Column="0"
+                                      FontFamily="Segoe MDL2 Assets"
+                                      Glyph="{Binding Icon}"
+                                      FontSize="16"
+                                      Margin="0,0,12,0"
+                                      VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" 
+                                       Text="{Binding Name}" 
+                                       VerticalAlignment="Center"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+
+            <!-- 区切り線 -->
+            <Border Height="1" 
+                    Background="{ThemeResource SystemControlBackgroundBaseLowBrush}"
+                    Margin="12,8"/>
+
+            <!-- フォルダー -->
+            <TextBlock Text="PC" 
+                       FontWeight="SemiBold" 
+                       FontSize="12"
+                       Margin="12,8,12,8"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            
+            <TreeView x:Name="FolderTreeView"
+                      SelectionChanged="FolderTreeView_SelectionChanged"
+                      BorderThickness="0"
+                      Background="Transparent">
+                <TreeView.ItemTemplate>
+                    <DataTemplate>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Grid.Column="0"
+                                      FontFamily="Segoe MDL2 Assets"
+                                      Glyph="&#xE7C4;"
+                                      FontSize="16"
+                                      Margin="0,0,8,0"
+                                      VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" 
+                                       Text="{Binding}" 
+                                       VerticalAlignment="Center"/>
+                        </Grid>
+                    </DataTemplate>
+                </TreeView.ItemTemplate>
+            </TreeView>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
+
