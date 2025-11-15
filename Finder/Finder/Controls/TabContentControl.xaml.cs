@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -10,6 +11,7 @@ using Windows.Storage;
 using Windows.Foundation;
 using Microsoft.UI.Windowing;
 using Finder.Controls;
+using Microsoft.UI.Dispatching;
 
 namespace Finder.Controls
 {
@@ -23,6 +25,9 @@ namespace Finder.Controls
         /// </summary>
         public FileSystemViewModel ViewModel { get; }
 
+        private bool _isDisposed = false;
+        private bool _isUpdatingSelection = false;
+
         /// <summary>
         /// TabContentControlクラスの新しいインスタンスを初期化します。
         /// </summary>
@@ -30,7 +35,9 @@ namespace Finder.Controls
         {
             InitializeComponent();
             ViewModel = new FileSystemViewModel();
+            DataContext = ViewModel;
             Loaded += TabContentControl_Loaded;
+            Unloaded += TabContentControl_Unloaded;
             KeyDown += TabContentControl_KeyDown;
             GotFocus += TabContentControl_GotFocus;
             Loaded += (s, e) => {
@@ -40,13 +47,31 @@ namespace Finder.Controls
         }
 
         /// <summary>
+        /// コントロールがアンロードされたときに呼び出されます。
+        /// </summary>
+        /// <param name="sender">イベントの送信元。</param>
+        /// <param name="e">イベントデータ。</param>
+        private void TabContentControl_Unloaded(object sender, RoutedEventArgs e)
+        {
+            _isDisposed = true;
+        }
+
+        /// <summary>
+        /// コントロールを破棄済みとしてマークします（外部から呼び出し可能）。
+        /// </summary>
+        internal void MarkAsDisposed()
+        {
+            _isDisposed = true;
+        }
+
+        /// <summary>
         /// コントロールがフォーカスを取得したときに呼び出されます。
         /// </summary>
         /// <param name="sender">イベントの送信元。</param>
         /// <param name="e">イベントデータ。</param>
         private void TabContentControl_GotFocus(object sender, RoutedEventArgs e)
         {
-            // フォーカスを取得したときに、FileListViewにフォーカスを設定
+            // フォーカスを取得したときに、適切なビューにフォーカスを設定
             if (_currentViewMode == "Details")
                 FileListView.Focus(FocusState.Programmatic);
             else if (_currentViewMode == "Icons")
@@ -180,9 +205,18 @@ namespace Finder.Controls
         /// <param name="e">イベントデータ。</param>
         private async void FileListView_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
         {
-            if (FileListView.SelectedItem is FileSystemItem item && item.IsFolder)
+            if (FileListView.SelectedItem is FileSystemItem item)
             {
-                await ViewModel.NavigateToFolderAsync(item.FullPath);
+                // 詳細情報が読み込まれていない場合は読み込む
+                if (!item.IsDetailsLoaded)
+                {
+                    await item.LoadDetailsAsync();
+                }
+                
+                if (item.IsFolder)
+                {
+                    await ViewModel.NavigateToFolderAsync(item.FullPath);
+                }
             }
         }
 
@@ -193,7 +227,73 @@ namespace Finder.Controls
         /// <param name="e">イベントデータ。</param>
         private void FileListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            ViewModel.SelectedItem = FileListView.SelectedItem as FileSystemItem;
+            try
+            {
+                // コントロールが既に破棄されている場合は処理をスキップ
+                if (_isDisposed)
+                {
+                    return;
+                }
+
+                // 選択されたアイテムをViewModelに設定
+                var selectedItem = FileListView.SelectedItem as FileSystemItem;
+                if (selectedItem != ViewModel.SelectedItem)
+                {
+                    // Dispatcherを使用して次のメッセージループで実行することで、
+                    // 入力同期呼び出し中のCOM呼び出しエラー（0x8001010D）を回避
+                    var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+                    if (dispatcherQueue != null)
+                    {
+                        _ = dispatcherQueue.TryEnqueue(
+                            Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal,
+                            () =>
+                            {
+                                try
+                                {
+                                    // 実行時にもう一度チェック
+                                    if (!_isDisposed && ViewModel != null)
+                                    {
+                                        ViewModel.SelectedItem = selectedItem;
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    System.Diagnostics.Debug.WriteLine($"FileListView_SelectionChanged (Dispatcher)で例外が発生しました: {ex.GetType().Name}");
+                                    System.Diagnostics.Debug.WriteLine($"メッセージ: {ex.Message}");
+                                }
+                            });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // 例外の詳細をログに出力して原因を特定
+                System.Diagnostics.Debug.WriteLine($"FileListView_SelectionChangedで例外が発生しました: {ex.GetType().Name}");
+                System.Diagnostics.Debug.WriteLine($"メッセージ: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"スタックトレース: {ex.StackTrace}");
+                if (ex.InnerException != null)
+                {
+                    System.Diagnostics.Debug.WriteLine($"内部例外: {ex.InnerException.GetType().Name} - {ex.InnerException.Message}");
+                }
+                // 例外を無視してアプリケーションをクラッシュさせない
+            }
+        }
+
+        /// <summary>
+        /// ファイルリストビューのコンテナコンテンツが変更されたときに呼び出されます。詳細情報の遅延読み込みをトリガーします。
+        /// </summary>
+        /// <param name="sender">イベントの送信元。</param>
+        /// <param name="args">イベントデータ。</param>
+        private void FileListView_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+        {
+            if (args.Item is FileSystemItem item && !item.IsDetailsLoaded && !args.InRecycleQueue)
+            {
+                // 詳細情報をバックグラウンドで読み込む
+                _ = Task.Run(async () =>
+                {
+                    await item.LoadDetailsAsync();
+                });
+            }
         }
 
         /// <summary>
@@ -201,7 +301,7 @@ namespace Finder.Controls
         /// </summary>
         /// <param name="sender">イベントの送信元。</param>
         /// <param name="e">イベントデータ。</param>
-        private void FileListView_RightTapped(object sender, RightTappedRoutedEventArgs e)
+        private async void FileListView_RightTapped(object sender, RightTappedRoutedEventArgs e)
         {
             var listView = sender as ListView;
             if (listView != null)
@@ -210,6 +310,13 @@ namespace Finder.Controls
                 if (item?.DataContext is FileSystemItem fileItem)
                 {
                     listView.SelectedItem = fileItem;
+                    
+                    // 詳細情報が読み込まれていない場合は読み込む
+                    if (!fileItem.IsDetailsLoaded)
+                    {
+                        await fileItem.LoadDetailsAsync();
+                    }
+                    
                     ShowContextMenu(fileItem, e.GetPosition(listView));
                 }
             }
@@ -263,11 +370,11 @@ namespace Finder.Controls
             
             UIElement target;
             if (_currentViewMode == "Details")
-                target = FileListView;
+                target = FileListScrollViewer;
             else if (_currentViewMode == "Icons")
-                target = FileGridView;
+                target = FileGridScrollViewer;
             else
-                target = FileListSimpleView;
+                target = FileListSimpleScrollViewer;
             menu.ShowAt(target, position);
         }
 
@@ -380,9 +487,24 @@ namespace Finder.Controls
         {
             _currentViewMode = mode;
             
-            FileListView.Visibility = mode == "Details" ? Visibility.Visible : Visibility.Collapsed;
-            FileGridView.Visibility = mode == "Icons" ? Visibility.Visible : Visibility.Collapsed;
-            FileListSimpleView.Visibility = mode == "List" ? Visibility.Visible : Visibility.Collapsed;
+            if (mode == "Details")
+            {
+                FileListScrollViewer.Visibility = Visibility.Visible;
+                FileGridScrollViewer.Visibility = Visibility.Collapsed;
+                FileListSimpleScrollViewer.Visibility = Visibility.Collapsed;
+            }
+            else if (mode == "Icons")
+            {
+                FileListScrollViewer.Visibility = Visibility.Collapsed;
+                FileGridScrollViewer.Visibility = Visibility.Visible;
+                FileListSimpleScrollViewer.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                FileListScrollViewer.Visibility = Visibility.Collapsed;
+                FileGridScrollViewer.Visibility = Visibility.Collapsed;
+                FileListSimpleScrollViewer.Visibility = Visibility.Visible;
+            }
         }
 
         /// <summary>
@@ -392,7 +514,103 @@ namespace Finder.Controls
         /// <param name="e">イベントデータ。</param>
         private void FileGridView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            ViewModel.SelectedItem = FileGridView.SelectedItem as FileSystemItem;
+            try
+            {
+                // コントロールが既に破棄されている場合は処理をスキップ
+                if (_isDisposed || _isUpdatingSelection)
+                {
+                    return;
+                }
+
+                // 実際に選択が変更された場合のみ処理（AddedItemsまたはRemovedItemsがある場合）
+                if (e.AddedItems.Count == 0 && e.RemovedItems.Count == 0)
+                {
+                    return;
+                }
+
+                // 選択されたアイテムをViewModelに設定
+                var selectedItem = FileGridView.SelectedItem as FileSystemItem;
+                
+                // 同じアイテムの場合は処理をスキップ
+                if (ReferenceEquals(selectedItem, ViewModel.SelectedItem))
+                {
+                    return;
+                }
+
+                // Dispatcherを使用して次のメッセージループで実行することで、
+                // 入力同期呼び出し中のCOM呼び出しエラー（0x8001010D）を回避
+                var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+                if (dispatcherQueue != null)
+                {
+                    // フラグを設定して再帰的な呼び出しを防ぐ
+                    _isUpdatingSelection = true;
+                    
+                    var enqueued = dispatcherQueue.TryEnqueue(
+                        Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal,
+                        () =>
+                        {
+                            try
+                            {
+                                // 実行時にもう一度チェック
+                                if (!_isDisposed && ViewModel != null && FileGridView != null)
+                                {
+                                    // 再度選択されたアイテムを取得（変更されている可能性があるため）
+                                    var currentSelectedItem = FileGridView.SelectedItem as FileSystemItem;
+                                    if (!ReferenceEquals(currentSelectedItem, ViewModel.SelectedItem))
+                                    {
+                                        ViewModel.SelectedItem = currentSelectedItem;
+                                    }
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                System.Diagnostics.Debug.WriteLine($"FileGridView_SelectionChanged (Dispatcher)で例外が発生しました: {ex.GetType().Name}");
+                                System.Diagnostics.Debug.WriteLine($"メッセージ: {ex.Message}");
+                            }
+                            finally
+                            {
+                                // フラグをリセット
+                                _isUpdatingSelection = false;
+                            }
+                        });
+                    
+                    // TryEnqueueが失敗した場合はフラグをリセット
+                    if (!enqueued)
+                    {
+                        _isUpdatingSelection = false;
+                    }
+                }
+                else
+                {
+                    // DispatcherQueueが取得できない場合は直接設定（フォールバック）
+                    try
+                    {
+                        if (!ReferenceEquals(selectedItem, ViewModel.SelectedItem))
+                        {
+                            ViewModel.SelectedItem = selectedItem;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"FileGridView_SelectionChanged (フォールバック)で例外が発生しました: {ex.GetType().Name}");
+                        System.Diagnostics.Debug.WriteLine($"メッセージ: {ex.Message}");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // 例外の詳細をログに出力して原因を特定
+                System.Diagnostics.Debug.WriteLine($"FileGridView_SelectionChangedで例外が発生しました: {ex.GetType().Name}");
+                System.Diagnostics.Debug.WriteLine($"メッセージ: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"スタックトレース: {ex.StackTrace}");
+                if (ex.InnerException != null)
+                {
+                    System.Diagnostics.Debug.WriteLine($"内部例外: {ex.InnerException.GetType().Name} - {ex.InnerException.Message}");
+                }
+                // フラグをリセット
+                _isUpdatingSelection = false;
+                // 例外を無視してアプリケーションをクラッシュさせない
+            }
         }
 
         /// <summary>
@@ -402,9 +620,18 @@ namespace Finder.Controls
         /// <param name="e">イベントデータ。</param>
         private async void FileGridView_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
         {
-            if (FileGridView.SelectedItem is FileSystemItem item && item.IsFolder)
+            if (FileGridView.SelectedItem is FileSystemItem item)
             {
-                await ViewModel.NavigateToFolderAsync(item.FullPath);
+                // 詳細情報が読み込まれていない場合は読み込む
+                if (!item.IsDetailsLoaded)
+                {
+                    await item.LoadDetailsAsync();
+                }
+                
+                if (item.IsFolder)
+                {
+                    await ViewModel.NavigateToFolderAsync(item.FullPath);
+                }
             }
         }
 
@@ -413,7 +640,7 @@ namespace Finder.Controls
         /// </summary>
         /// <param name="sender">イベントの送信元。</param>
         /// <param name="e">イベントデータ。</param>
-        private void FileGridView_RightTapped(object sender, RightTappedRoutedEventArgs e)
+        private async void FileGridView_RightTapped(object sender, RightTappedRoutedEventArgs e)
         {
             var gridView = sender as GridView;
             if (gridView != null)
@@ -422,6 +649,13 @@ namespace Finder.Controls
                 if (item?.DataContext is FileSystemItem fileItem)
                 {
                     gridView.SelectedItem = fileItem;
+                    
+                    // 詳細情報が読み込まれていない場合は読み込む
+                    if (!fileItem.IsDetailsLoaded)
+                    {
+                        await fileItem.LoadDetailsAsync();
+                    }
+                    
                     ShowContextMenu(fileItem, e.GetPosition(gridView));
                 }
             }
@@ -434,7 +668,56 @@ namespace Finder.Controls
         /// <param name="e">イベントデータ。</param>
         private void FileListSimpleView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            ViewModel.SelectedItem = FileListSimpleView.SelectedItem as FileSystemItem;
+            try
+            {
+                // コントロールが既に破棄されている場合は処理をスキップ
+                if (_isDisposed)
+                {
+                    return;
+                }
+
+                // 選択されたアイテムをViewModelに設定
+                var selectedItem = FileListSimpleView.SelectedItem as FileSystemItem;
+                if (selectedItem != ViewModel.SelectedItem)
+                {
+                    // Dispatcherを使用して次のメッセージループで実行することで、
+                    // 入力同期呼び出し中のCOM呼び出しエラー（0x8001010D）を回避
+                    var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+                    if (dispatcherQueue != null)
+                    {
+                        _ = dispatcherQueue.TryEnqueue(
+                            Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal,
+                            () =>
+                            {
+                                try
+                                {
+                                    // 実行時にもう一度チェック
+                                    if (!_isDisposed && ViewModel != null)
+                                    {
+                                        ViewModel.SelectedItem = selectedItem;
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    System.Diagnostics.Debug.WriteLine($"FileListSimpleView_SelectionChanged (Dispatcher)で例外が発生しました: {ex.GetType().Name}");
+                                    System.Diagnostics.Debug.WriteLine($"メッセージ: {ex.Message}");
+                                }
+                            });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // 例外の詳細をログに出力して原因を特定
+                System.Diagnostics.Debug.WriteLine($"FileListSimpleView_SelectionChangedで例外が発生しました: {ex.GetType().Name}");
+                System.Diagnostics.Debug.WriteLine($"メッセージ: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"スタックトレース: {ex.StackTrace}");
+                if (ex.InnerException != null)
+                {
+                    System.Diagnostics.Debug.WriteLine($"内部例外: {ex.InnerException.GetType().Name} - {ex.InnerException.Message}");
+                }
+                // 例外を無視してアプリケーションをクラッシュさせない
+            }
         }
 
         /// <summary>
@@ -444,9 +727,18 @@ namespace Finder.Controls
         /// <param name="e">イベントデータ。</param>
         private async void FileListSimpleView_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
         {
-            if (FileListSimpleView.SelectedItem is FileSystemItem item && item.IsFolder)
+            if (FileListSimpleView.SelectedItem is FileSystemItem item)
             {
-                await ViewModel.NavigateToFolderAsync(item.FullPath);
+                // 詳細情報が読み込まれていない場合は読み込む
+                if (!item.IsDetailsLoaded)
+                {
+                    await item.LoadDetailsAsync();
+                }
+                
+                if (item.IsFolder)
+                {
+                    await ViewModel.NavigateToFolderAsync(item.FullPath);
+                }
             }
         }
 
@@ -455,7 +747,7 @@ namespace Finder.Controls
         /// </summary>
         /// <param name="sender">イベントの送信元。</param>
         /// <param name="e">イベントデータ。</param>
-        private void FileListSimpleView_RightTapped(object sender, RightTappedRoutedEventArgs e)
+        private async void FileListSimpleView_RightTapped(object sender, RightTappedRoutedEventArgs e)
         {
             var listView = sender as ListView;
             if (listView != null)
@@ -464,6 +756,13 @@ namespace Finder.Controls
                 if (item?.DataContext is FileSystemItem fileItem)
                 {
                     listView.SelectedItem = fileItem;
+                    
+                    // 詳細情報が読み込まれていない場合は読み込む
+                    if (!fileItem.IsDetailsLoaded)
+                    {
+                        await fileItem.LoadDetailsAsync();
+                    }
+                    
                     ShowContextMenu(fileItem, e.GetPosition(listView));
                 }
             }

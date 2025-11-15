@@ -1,34 +1,39 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
-using Windows.Storage;
-using Windows.Storage.Search;
 using Finder.Models;
+using Windows.Storage;
 
 namespace Finder.ViewModels
 {
     /// <summary>
     /// ファイルシステムの操作とナビゲーションを管理するViewModelクラスです。
     /// </summary>
-    public class FileSystemViewModel : System.ComponentModel.INotifyPropertyChanged
+    public class FileSystemViewModel : INotifyPropertyChanged
     {
         private StorageFolder? _currentFolder;
-        private ObservableCollection<FileSystemItem> _items = new();
+        private ObservableCollection<FileSystemItem> _items = new ObservableCollection<FileSystemItem>();
         private FileSystemItem? _selectedItem;
         private string _currentPath = string.Empty;
         private bool _isLoading;
 
         /// <summary>
-        /// 現在のフォルダー内のアイテムのコレクションを取得または設定します。
+        /// 現在のフォルダー内のアイテムのコレクションを取得します。
         /// </summary>
         public ObservableCollection<FileSystemItem> Items
         {
             get => _items;
-            set
+            private set
             {
-                _items = value;
-                OnPropertyChanged(nameof(Items));
+                if (_items != value)
+                {
+                    _items = value;
+                    OnPropertyChanged();
+                }
             }
         }
 
@@ -40,34 +45,49 @@ namespace Finder.ViewModels
             get => _selectedItem;
             set
             {
-                _selectedItem = value;
-                OnPropertyChanged(nameof(SelectedItem));
+                // 同じ値の場合は更新しない（無限ループを防ぐ）
+                if (ReferenceEquals(_selectedItem, value))
+                {
+                    return;
+                }
+                
+                if (_selectedItem != value)
+                {
+                    _selectedItem = value;
+                    OnPropertyChanged();
+                }
             }
         }
 
         /// <summary>
-        /// 現在のフォルダーのパスを取得または設定します。
+        /// 現在のフォルダーのパスを取得します。
         /// </summary>
         public string CurrentPath
         {
             get => _currentPath;
-            set
+            private set
             {
-                _currentPath = value;
-                OnPropertyChanged(nameof(CurrentPath));
+                if (_currentPath != value)
+                {
+                    _currentPath = value;
+                    OnPropertyChanged();
+                }
             }
         }
 
         /// <summary>
-        /// データの読み込み中かどうかを示す値を取得または設定します。
+        /// データの読み込み中かどうかを示す値を取得します。
         /// </summary>
         public bool IsLoading
         {
             get => _isLoading;
-            set
+            private set
             {
-                _isLoading = value;
-                OnPropertyChanged(nameof(IsLoading));
+                if (_isLoading != value)
+                {
+                    _isLoading = value;
+                    OnPropertyChanged();
+                }
             }
         }
 
@@ -79,15 +99,22 @@ namespace Finder.ViewModels
         /// <summary>
         /// プロパティが変更されたときに発生するイベントです。
         /// </summary>
-        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+        public event PropertyChangedEventHandler? PropertyChanged;
 
         /// <summary>
-        /// 指定されたプロパティ名でPropertyChangedイベントを発生させます。
+        /// プロパティ変更を通知します。
         /// </summary>
         /// <param name="propertyName">変更されたプロパティの名前。</param>
-        protected void OnPropertyChanged(string propertyName)
+        protected virtual void OnPropertyChanged([CallerMemberName] string? propertyName = null)
         {
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(propertyName));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        }
+
+        /// <summary>
+        /// FileSystemViewModelクラスの新しいインスタンスを初期化します。
+        /// </summary>
+        public FileSystemViewModel()
+        {
         }
 
         /// <summary>
@@ -125,28 +152,58 @@ namespace Finder.ViewModels
                 CurrentPath = folder.Path;
 
                 // 既存のアイテムをクリア
-                _items.Clear();
+                Items.Clear();
+
+                // フォルダーとファイルを個別に取得して、一方が失敗しても他方を読み込めるようにする
+                // これにより、Windows Storage Search APIの「実装されていません」エラーが発生しても
+                // 部分的に読み込めるようになる
+                var folderItems = new List<FileSystemItem>();
+                var fileItems = new List<FileSystemItem>();
+
+                // フォルダーを取得
+                try
+                {
+                    var folders = await folder.GetFoldersAsync();
+                    folderItems = folders.OrderBy(f => f.Name).Select(f => new FileSystemItem(f)).ToList();
+                }
+                catch (Exception ex)
+                {
+                    // Windows Storage Search APIのエラー（0x80004001）などは無視
+                    // 一部の特殊なフォルダーではこのエラーが発生するが、アプリケーションの動作には影響しない
+                    System.Diagnostics.Debug.WriteLine($"Warning: Failed to get folders: {ex.Message}");
+                    System.Diagnostics.Debug.WriteLine($"Error code: 0x{ex.HResult:X8}");
+                }
+
+                // ファイルを取得
+                try
+                {
+                    var files = await folder.GetFilesAsync();
+                    fileItems = files.OrderBy(f => f.Name).Select(f => new FileSystemItem(f)).ToList();
+                }
+                catch (Exception ex)
+                {
+                    // Windows Storage Search APIのエラー（0x80004001）などは無視
+                    // 一部の特殊なフォルダーではこのエラーが発生するが、アプリケーションの動作には影響しない
+                    System.Diagnostics.Debug.WriteLine($"Warning: Failed to get files: {ex.Message}");
+                    System.Diagnostics.Debug.WriteLine($"Error code: 0x{ex.HResult:X8}");
+                }
 
                 // フォルダーを先に追加
-                var folders = await folder.GetFoldersAsync();
-                foreach (var subFolder in folders.OrderBy(f => f.Name))
+                foreach (var item in folderItems)
                 {
-                    _items.Add(new FileSystemItem(subFolder));
+                    Items.Add(item);
                 }
 
                 // ファイルを追加
-                var files = await folder.GetFilesAsync();
-                foreach (var file in files.OrderBy(f => f.Name))
+                foreach (var item in fileItems)
                 {
-                    _items.Add(new FileSystemItem(file));
+                    Items.Add(item);
                 }
-
-                // プロパティ変更を通知
-                OnPropertyChanged(nameof(Items));
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Error loading folder: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"Error code: 0x{ex.HResult:X8}");
             }
             finally
             {

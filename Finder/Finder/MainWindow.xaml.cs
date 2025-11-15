@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
+using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -42,6 +43,9 @@ namespace Finder
             CreateInitialTab();
             Closed += MainWindow_Closed;
             
+            // ウィンドウが閉じられる前にクリーンアップを実行
+            AppWindow.Closing += AppWindow_Closing;
+            
             // ウィンドウサイズ変更を監視
             AppWindow.Changed += AppWindow_Changed;
         }
@@ -62,11 +66,19 @@ namespace Finder
         /// <param name="args">イベントデータ。</param>
         private void AppWindow_Changed(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowChangedEventArgs args)
         {
-            if (args.DidSizeChange)
+            try
             {
-                // デバウンス処理：サイズ変更後500ms待ってから保存
-                _saveTimer?.Dispose();
-                _saveTimer = new System.Threading.Timer(SaveWindowSize, null, 500, System.Threading.Timeout.Infinite);
+                // ウィンドウが閉じられている場合は処理をスキップ
+                if (sender != null && sender.IsVisible && args.DidSizeChange)
+                {
+                    // デバウンス処理：サイズ変更後500ms待ってから保存
+                    _saveTimer?.Dispose();
+                    _saveTimer = new System.Threading.Timer(SaveWindowSize, null, 500, System.Threading.Timeout.Infinite);
+                }
+            }
+            catch
+            {
+                // ウィンドウが既に閉じられている場合など、例外を無視
             }
         }
 
@@ -79,7 +91,8 @@ namespace Finder
             try
             {
                 var appWindow = AppWindow;
-                if (appWindow != null)
+                // ウィンドウがまだ有効で、表示されている場合のみ保存
+                if (appWindow != null && appWindow.IsVisible)
                 {
                     var size = appWindow.Size;
                     WindowSettingsService.SaveSettings(size.Width, size.Height);
@@ -87,6 +100,7 @@ namespace Finder
             }
             catch (Exception ex)
             {
+                // ウィンドウが既に閉じられている場合など、例外を無視
                 System.Diagnostics.Debug.WriteLine($"Error saving window size: {ex.Message}");
             }
             finally
@@ -97,14 +111,137 @@ namespace Finder
         }
 
         /// <summary>
+        /// ウィンドウが閉じられる前に呼び出されます。
+        /// </summary>
+        /// <param name="sender">イベントの送信元。</param>
+        /// <param name="args">イベントデータ。</param>
+        private void AppWindow_Closing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args)
+        {
+            // 閉じる処理をキャンセルしないことを確認
+            args.Cancel = false;
+            
+            // タイマーを停止
+            try
+            {
+                _saveTimer?.Dispose();
+                _saveTimer = null;
+            }
+            catch
+            {
+                // タイマーの停止に失敗しても続行
+            }
+            
+            // AppWindow.Changedイベントの購読を解除
+            try
+            {
+                if (sender != null)
+                {
+                    sender.Changed -= AppWindow_Changed;
+                }
+            }
+            catch
+            {
+                // イベント購読解除に失敗しても続行
+            }
+            
+            // クリーンアップ処理は非同期で実行し、閉じる処理をブロックしない
+            // ウィンドウが閉じられた後に実行される可能性があるが、例外をキャッチして安全に処理
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    CleanupAllTabs();
+                }
+                catch
+                {
+                    // クリーンアップに失敗しても続行
+                }
+            });
+        }
+
+        /// <summary>
         /// ウィンドウが閉じられたときに呼び出されます。
         /// </summary>
         /// <param name="sender">イベントの送信元。</param>
         /// <param name="args">イベントデータ。</param>
         private void MainWindow_Closed(object sender, WindowEventArgs args)
         {
-            _saveTimer?.Dispose();
-            SaveWindowSize(null);
+            // すべての処理はAppWindow_Closingで実行済み
+            // ここでは追加のクリーンアップは不要
+        }
+
+        /// <summary>
+        /// すべてのタブのTabContentControlに対してクリーンアップを実行します。
+        /// </summary>
+        private void CleanupAllTabs()
+        {
+            try
+            {
+                // メインタブビューのすべてのタブをクリーンアップ
+                CleanupTabView(MainTabView);
+            }
+            catch
+            {
+                // クリーンアップに失敗しても続行
+            }
+        }
+
+        /// <summary>
+        /// 指定されたTabViewのすべてのタブをクリーンアップします。
+        /// </summary>
+        /// <param name="tabView">クリーンアップするTabView。</param>
+        private void CleanupTabView(TabView tabView)
+        {
+            if (tabView == null) return;
+
+            try
+            {
+                foreach (var item in tabView.TabItems)
+                {
+                    if (item is TabViewItem tabItem)
+                    {
+                        CleanupTabContent(tabItem.Content);
+                    }
+                }
+            }
+            catch
+            {
+                // クリーンアップに失敗しても続行
+            }
+        }
+
+        /// <summary>
+        /// タブのコンテンツをクリーンアップします。
+        /// </summary>
+        /// <param name="content">クリーンアップするコンテンツ。</param>
+        private void CleanupTabContent(object content)
+        {
+            if (content == null) return;
+
+            try
+            {
+                if (content is TabContentControl tabContent)
+                {
+                    // TabContentControlを破棄済みとしてマーク
+                    tabContent.MarkAsDisposed();
+                }
+                else if (content is SplitViewControl splitView)
+                {
+                    // 分割ビューの場合は、左右のパネルもクリーンアップ
+                    CleanupTabContent(splitView.LeftPaneControl?.Content);
+                    CleanupTabContent(splitView.RightPaneControl?.Content);
+                    
+                    // 右側がTabViewの場合は、そのタブもクリーンアップ
+                    if (splitView.RightPaneControl?.Content is TabView rightTabView)
+                    {
+                        CleanupTabView(rightTabView);
+                    }
+                }
+            }
+            catch
+            {
+                // クリーンアップに失敗しても続行
+            }
         }
 
         /// <summary>

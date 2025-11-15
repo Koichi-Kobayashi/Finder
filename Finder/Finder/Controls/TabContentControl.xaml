@@ -61,16 +61,21 @@
 
         <!-- ファイル一覧 -->
         <Grid Grid.Row="1" Grid.Column="2">
-            <!-- 詳細ビュー -->
-            <ListView x:Name="FileListView"
-                      ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
-                      SelectionMode="Extended"
-                      SelectionChanged="FileListView_SelectionChanged"
-                      DoubleTapped="FileListView_DoubleTapped"
-                      RightTapped="FileListView_RightTapped"
-                      KeyDown="FileListView_KeyDown"
-                      Visibility="Visible"
-                      IsTabStop="True">
+            <ScrollViewer x:Name="FileListScrollViewer"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Auto"
+                          ZoomMode="Disabled">
+                <!-- 詳細ビュー -->
+                <ListView x:Name="FileListView"
+                          ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
+                          SelectionMode="Extended"
+                          SelectionChanged="FileListView_SelectionChanged"
+                          ContainerContentChanging="FileListView_ContainerContentChanging"
+                          DoubleTapped="FileListView_DoubleTapped"
+                          RightTapped="FileListView_RightTapped"
+                          KeyDown="FileListView_KeyDown"
+                          Visibility="Visible"
+                          IsTabStop="True">
                 <ListView.ItemsPanel>
                     <ItemsPanelTemplate>
                         <ItemsStackPanel/>
@@ -134,17 +139,23 @@
                         </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>
-            </ListView>
+                </ListView>
+            </ScrollViewer>
 
             <!-- アイコンビュー -->
-            <GridView x:Name="FileGridView"
-                      ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
-                      SelectionMode="Extended"
-                      SelectionChanged="FileGridView_SelectionChanged"
-                      DoubleTapped="FileGridView_DoubleTapped"
-                      RightTapped="FileGridView_RightTapped"
-                      KeyDown="FileGridView_KeyDown"
-                      Visibility="Collapsed">
+            <ScrollViewer x:Name="FileGridScrollViewer"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Auto"
+                          ZoomMode="Disabled"
+                          Visibility="Collapsed">
+                <GridView x:Name="FileGridView"
+                          ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
+                          SelectionMode="Extended"
+                          SelectionChanged="FileGridView_SelectionChanged"
+                          DoubleTapped="FileGridView_DoubleTapped"
+                          RightTapped="FileGridView_RightTapped"
+                          KeyDown="FileGridView_KeyDown"
+                          Visibility="Collapsed">
                 <GridView.ItemsPanel>
                     <ItemsPanelTemplate>
                         <ItemsWrapGrid/>
@@ -166,17 +177,23 @@
                         </StackPanel>
                     </DataTemplate>
                 </GridView.ItemTemplate>
-            </GridView>
+                </GridView>
+            </ScrollViewer>
 
             <!-- リストビュー -->
-            <ListView x:Name="FileListSimpleView"
-                      ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
-                      SelectionMode="Extended"
-                      SelectionChanged="FileListSimpleView_SelectionChanged"
-                      DoubleTapped="FileListSimpleView_DoubleTapped"
-                      RightTapped="FileListSimpleView_RightTapped"
-                      KeyDown="FileListSimpleView_KeyDown"
-                      Visibility="Collapsed">
+            <ScrollViewer x:Name="FileListSimpleScrollViewer"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Auto"
+                          ZoomMode="Disabled"
+                          Visibility="Collapsed">
+                <ListView x:Name="FileListSimpleView"
+                          ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
+                          SelectionMode="Extended"
+                          SelectionChanged="FileListSimpleView_SelectionChanged"
+                          DoubleTapped="FileListSimpleView_DoubleTapped"
+                          RightTapped="FileListSimpleView_RightTapped"
+                          KeyDown="FileListSimpleView_KeyDown"
+                          Visibility="Collapsed">
                 <ListView.ItemsPanel>
                     <ItemsPanelTemplate>
                         <ItemsStackPanel Orientation="Vertical"/>
@@ -200,7 +217,8 @@
                         </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>
-            </ListView>
+                </ListView>
+            </ScrollViewer>
 
             <ProgressRing IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}"
                           Width="50"

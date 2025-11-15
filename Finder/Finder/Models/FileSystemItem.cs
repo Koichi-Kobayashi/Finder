@@ -1,5 +1,8 @@
 using System;
+using System.ComponentModel;
 using System.IO;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using Windows.Storage;
 
 namespace Finder.Models
@@ -7,8 +10,13 @@ namespace Finder.Models
     /// <summary>
     /// ファイルシステムのアイテム（ファイルまたはフォルダー）を表すクラスです。
     /// </summary>
-    public class FileSystemItem
+    public class FileSystemItem : INotifyPropertyChanged
     {
+        private long? _size;
+        private DateTime? _dateModified;
+        private bool _isDetailsLoaded = false;
+        private readonly object _detailsLock = new object();
+
         /// <summary>
         /// アイテムの名前を取得または設定します。
         /// </summary>
@@ -25,19 +33,27 @@ namespace Finder.Models
         public string Extension { get; set; } = string.Empty;
         
         /// <summary>
-        /// ファイルのサイズ（バイト単位）を取得または設定します。
+        /// ファイルのサイズ（バイト単位）を取得します。詳細情報が読み込まれていない場合は0を返します。
         /// </summary>
-        public long Size { get; set; }
+        public long Size
+        {
+            get => _size ?? 0;
+            private set => _size = value;
+        }
         
         /// <summary>
-        /// アイテムの最終更新日時を取得または設定します。
+        /// アイテムの最終更新日時を取得します。詳細情報が読み込まれていない場合は現在の日時を返します。
         /// </summary>
-        public DateTime DateModified { get; set; }
+        public DateTime DateModified
+        {
+            get => _dateModified ?? DateTime.Now;
+            private set => _dateModified = value;
+        }
         
         /// <summary>
-        /// アイテムの作成日時を取得または設定します。
+        /// アイテムの作成日時を取得します。詳細情報が読み込まれていない場合は現在の日時を返します。
         /// </summary>
-        public DateTime DateCreated { get; set; }
+        public DateTime DateCreated { get; private set; } = DateTime.Now;
         
         /// <summary>
         /// アイテムがフォルダーかどうかを示す値を取得または設定します。
@@ -58,6 +74,11 @@ namespace Finder.Models
         /// 関連付けられたStorageFolderオブジェクトを取得または設定します。
         /// </summary>
         public StorageFolder? StorageFolder { get; set; }
+        
+        /// <summary>
+        /// 詳細情報が読み込まれているかどうかを示す値を取得します。
+        /// </summary>
+        public bool IsDetailsLoaded => _isDetailsLoaded;
 
         /// <summary>
         /// アイテムの種類に応じたアイコングリフを取得します。
@@ -87,7 +108,7 @@ namespace Finder.Models
         }
 
         /// <summary>
-        /// ファイルサイズをフォーマットした文字列を取得します。
+        /// ファイルサイズをフォーマットした文字列を取得します。詳細情報が読み込まれていない場合は空文字列を返します。
         /// </summary>
         public string FormattedSize
         {
@@ -95,6 +116,9 @@ namespace Finder.Models
             {
                 if (IsFolder)
                     return string.Empty;
+                
+                if (!_isDetailsLoaded)
+                    return string.Empty; // 詳細情報が読み込まれていない場合は空文字列
                 
                 if (Size < 1024)
                     return $"{Size} B";
@@ -108,11 +132,17 @@ namespace Finder.Models
         }
 
         /// <summary>
-        /// 最終更新日時をフォーマットした文字列を取得します。
+        /// 最終更新日時をフォーマットした文字列を取得します。詳細情報が読み込まれていない場合は空文字列を返します。
         /// </summary>
         public string FormattedDateModified
         {
-            get => DateModified.ToString("yyyy/MM/dd HH:mm");
+            get
+            {
+                if (!_isDetailsLoaded)
+                    return string.Empty; // 詳細情報が読み込まれていない場合は空文字列
+                
+                return DateModified.ToString("yyyy/MM/dd HH:mm");
+            }
         }
 
         /// <summary>
@@ -124,6 +154,7 @@ namespace Finder.Models
 
         /// <summary>
         /// 指定されたStorageFileからFileSystemItemクラスの新しいインスタンスを初期化します。
+        /// 詳細情報（サイズ、日付など）は遅延読み込みされます。
         /// </summary>
         /// <param name="file">ファイルを表すStorageFileオブジェクト。</param>
         public FileSystemItem(StorageFile file)
@@ -134,16 +165,13 @@ namespace Finder.Models
             IsFolder = false;
             StorageFile = file;
             
-            var props = file.GetBasicPropertiesAsync().AsTask().Result;
-            Size = (long)props.Size;
-            DateModified = props.DateModified.DateTime;
-            DateCreated = DateModified; // DateCreatedは利用できないため、DateModifiedを使用
-            
+            // 詳細情報は読み込まない（遅延読み込み）
             Type = GetFileType(Extension);
         }
 
         /// <summary>
         /// 指定されたStorageFolderからFileSystemItemクラスの新しいインスタンスを初期化します。
+        /// 詳細情報（日付など）は遅延読み込みされます。
         /// </summary>
         /// <param name="folder">フォルダーを表すStorageFolderオブジェクト。</param>
         public FileSystemItem(StorageFolder folder)
@@ -154,11 +182,84 @@ namespace Finder.Models
             IsFolder = true;
             StorageFolder = folder;
             
-            var props = folder.GetBasicPropertiesAsync().AsTask().Result;
-            DateModified = props.DateModified.DateTime;
-            DateCreated = DateModified; // DateCreatedは利用できないため、DateModifiedを使用
-            
+            // 詳細情報は読み込まない（遅延読み込み）
             Type = "フォルダー";
+        }
+        
+        /// <summary>
+        /// 詳細情報（サイズ、日付など）を非同期で読み込みます。
+        /// </summary>
+        public async Task LoadDetailsAsync()
+        {
+            // 既に読み込まれている場合はスキップ
+            if (_isDetailsLoaded)
+            {
+                return;
+            }
+            
+            lock (_detailsLock)
+            {
+                // 二重チェック（別スレッドから同時に呼ばれた場合を防ぐ）
+                if (_isDetailsLoaded)
+                {
+                    return;
+                }
+            }
+            
+            try
+            {
+                if (IsFolder && StorageFolder != null)
+                {
+                    var props = await StorageFolder.GetBasicPropertiesAsync();
+                    DateModified = props.DateModified.DateTime;
+                    DateCreated = DateModified;
+                }
+                else if (!IsFolder && StorageFile != null)
+                {
+                    var props = await StorageFile.GetBasicPropertiesAsync();
+                    Size = (long)props.Size;
+                    DateModified = props.DateModified.DateTime;
+                    DateCreated = DateModified;
+                }
+                
+                lock (_detailsLock)
+                {
+                    _isDetailsLoaded = true;
+                }
+                
+                // プロパティ変更を通知（INotifyPropertyChangedを使用している場合）
+                OnDetailsLoaded();
+            }
+            catch
+            {
+                // エラーが発生してもアプリケーションをクラッシュさせない
+            }
+        }
+        
+        /// <summary>
+        /// プロパティが変更されたときに発生するイベントです。
+        /// </summary>
+        public event PropertyChangedEventHandler? PropertyChanged;
+        
+        /// <summary>
+        /// プロパティ変更を通知します。
+        /// </summary>
+        /// <param name="propertyName">変更されたプロパティの名前。</param>
+        protected virtual void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        }
+        
+        /// <summary>
+        /// 詳細情報が読み込まれたときに呼び出されます。
+        /// </summary>
+        private void OnDetailsLoaded()
+        {
+            // プロパティ変更を通知してUIを更新
+            OnPropertyChanged(nameof(Size));
+            OnPropertyChanged(nameof(DateModified));
+            OnPropertyChanged(nameof(FormattedSize));
+            OnPropertyChanged(nameof(FormattedDateModified));
         }
 
         /// <summary>
